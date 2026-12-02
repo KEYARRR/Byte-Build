@@ -4,9 +4,8 @@ import {
   buildUnifiedUpgradeRows,
   getUpgradeMissingCoreLabels,
   buildNextUpgradeNotes,
-} from '../src/lib/upgradeAdvisor.js';
-import { evaluateBuildRules } from '../src/lib/compat.js';
-
+} from '../lib/upgradeAdvisor.js';
+import { evaluateBuildRules } from '../lib/compat.js';
 describe('TC-39: Upgrade Advisor, Unified Rig & Next-Upgrade Notes', () => {
   const sampleExistingPc = {
     Processors: {
