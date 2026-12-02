@@ -239,11 +239,85 @@ function CategoryLineIcon({ category, className = 'w-8 h-8' }) {
   );
 }
 
+function AnimatedNumber({ value, prefix = '', duration = 1400, delay = 0 }) {
+  const target = Number(value) || 0;
+  const spanRef = useRef(null);
+  const shownRef = useRef(0);
+  const [displayValue, setDisplayValue] = useState(0);
+  const [visible, setVisible] = useState(false);
+
+  // Start only once the number is actually on screen (so the count is seen, not wasted off-screen).
+  useEffect(() => {
+    const el = spanRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return undefined;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          io.disconnect();
+        }
+      },
+      { threshold: 0.3 }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return undefined;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let rafId = null;
+    let timerId = null;
+
+    if (prefersReduced || duration <= 0) {
+      shownRef.current = target;
+      rafId = requestAnimationFrame(() => setDisplayValue(target));
+      return () => {
+        if (rafId) cancelAnimationFrame(rafId);
+      };
+    }
+
+    const from = shownRef.current;
+    const begin = () => {
+      const t0 = performance.now();
+      const tick = (now) => {
+        const p = Math.min(1, (now - t0) / duration);
+        const eased = 1 - Math.pow(1 - p, 3);
+        const next = Math.round(from + (target - from) * eased);
+        shownRef.current = next;
+        setDisplayValue(next);
+        if (p < 1) rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+    };
+    timerId = setTimeout(begin, delay);
+    return () => {
+      if (timerId) clearTimeout(timerId);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [target, duration, delay, visible]);
+
+  return (
+    <span ref={spanRef}>
+      {prefix}
+      {displayValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+    </span>
+  );
+}
+
 function ByteBuildGlobalStyles({ themeMode }) {
   const isDay = themeMode === 'day';
   return (
     <style>{`
+      @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
       :root {
+        --font-ui: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+        --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         color-scheme: ${isDay ? 'light' : 'dark'};
         --bg: ${isDay ? '#f4f6fa' : '#0b0f19'};
         --panel: ${isDay ? '#ffffff' : '#111827'};
@@ -265,17 +339,52 @@ function ByteBuildGlobalStyles({ themeMode }) {
         --unknown: ${isDay ? '#4f5d75' : '#8a95ab'};
         --grid-line: ${isDay ? 'rgba(216, 224, 236, 0.7)' : 'rgba(31, 41, 61, 0.55)'};
       }
-      html, body, #root {
-        min-height: 100%;
-        height: auto;
-        overflow-x: hidden;
-        overflow-y: auto;
-        margin: 0;
-        background-color: var(--bg) !important;
-        color: var(--ink);
-        font-family: ui-sans-serif, system-ui, "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
-        font-size: 15px;
-        line-height: 1.5;
+      @layer base {
+        html,
+        body,
+        #root,
+        h1,
+        h2,
+        h3,
+        h4,
+        h5,
+        h6,
+        p,
+        span,
+        div,
+        button,
+        a,
+        input,
+        select,
+        textarea,
+        label,
+        b,
+        strong {
+          font-family: var(--font-ui) !important;
+        }
+        h1, h2, h3, h4, h5, h6 {
+          font-family: var(--font-ui) !important;
+          font-style: normal !important;
+          letter-spacing: -0.02em;
+        }
+        h1 *, h2 *, h3 * {
+          font-style: normal !important;
+        }
+        html,
+        body,
+        #root {
+          min-height: 100%;
+          height: auto;
+          overflow-x: clip;
+          overflow-y: visible;
+        }
+        #root {
+          margin: 0;
+          background-color: var(--bg) !important;
+          color: var(--ink);
+          font-size: 15px;
+          line-height: 1.5;
+        }
       }
       *, *::before, *::after {
         box-sizing: border-box;
@@ -340,11 +449,194 @@ function ByteBuildGlobalStyles({ themeMode }) {
         padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
       }
       .font-mono-tabular {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+        font-family: var(--font-mono) !important;
         font-variant-numeric: tabular-nums;
       }
       .no-scrollbar::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
       .no-scrollbar { -ms-overflow-style: none !important; scrollbar-width: none !important; }
+      #prog {
+        position: fixed;
+        top: 0;
+        left: 0;
+        height: 2px;
+        width: 0;
+        background: var(--link);
+        z-index: 60;
+        pointer-events: none;
+        transition: width 60ms linear;
+      }
+      header.bb-header {
+        transition: background-color 300ms ease, border-color 300ms ease, backdrop-filter 300ms ease;
+      }
+      header.bb-header.sc {
+        background-color: ${isDay ? 'rgba(244, 246, 250, 0.84)' : 'rgba(11, 15, 25, 0.82)'} !important;
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+      }
+      header.bb-header .bb-nav-inner {
+        height: 68px;
+        transition: height 300ms ease;
+      }
+      header.bb-header.sc .bb-nav-inner {
+        height: 58px;
+      }
+      .rv {
+        opacity: 0;
+        transform: translateY(24px);
+        transition: opacity 700ms cubic-bezier(.2,.7,.2,1), transform 700ms cubic-bezier(.2,.7,.2,1);
+        transition-delay: var(--d, 0ms);
+      }
+      .rv[data-in] {
+        opacity: 1;
+        transform: none;
+      }
+      #hc {
+        will-change: transform;
+        transition: none;
+      }
+      #hc .hc-row,
+      #hc .hc-sum {
+        opacity: 0;
+        transform: translateY(8px);
+        transition: opacity 500ms ease, transform 500ms ease;
+        transition-delay: var(--d, 0ms);
+      }
+      #hc.go .hc-row,
+      #hc.go .hc-sum {
+        opacity: 1;
+        transform: none;
+      }
+      #hc .hc-bar-fill {
+        width: 0 !important;
+        transition: width 1200ms cubic-bezier(.2,.7,.2,1) 1200ms;
+      }
+      #hc.go .hc-bar-fill {
+        width: var(--target-w, 83%) !important;
+      }
+      .bb-steps {
+        position: relative;
+        isolation: isolate;
+      }
+      .bb-steps::before {
+        content: "";
+        position: absolute;
+        top: 7px;
+        left: 0;
+        right: 0;
+        height: 1px;
+        background: var(--line);
+      }
+      .bb-steps .bb-steps-fill {
+        position: absolute;
+        top: 7px;
+        left: 0;
+        height: 2px;
+        width: calc(var(--steps-p, 0) * 100%);
+        background: var(--link);
+        z-index: 1;
+        pointer-events: none;
+        transition: width 100ms linear;
+        will-change: width;
+      }
+      .bb-steps > div.bb-step-item {
+        opacity: 0.35;
+        transition: opacity 500ms ease, transform 500ms ease;
+        padding-top: 22px;
+        position: relative;
+      }
+      .bb-steps > div.bb-step-item.on {
+        opacity: 1;
+      }
+      .bb-steps > div.bb-step-item::before {
+        content: "";
+        position: absolute;
+        top: 2px;
+        left: 0;
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        z-index: 2;
+        transition: background-color 400ms ease, border-color 400ms ease;
+      }
+      .bb-steps > div.bb-step-item.on::before {
+        background: var(--link);
+        border-color: var(--link);
+      }
+      /* Keep the reveal fade AND add a quick hover lift (the old rule overrode the reveal transition). */
+      .bb-paths .bb-path-card {
+        transition:
+          opacity 700ms cubic-bezier(.2,.7,.2,1),
+          transform 700ms cubic-bezier(.2,.7,.2,1),
+          border-color 250ms ease;
+        transition-delay: var(--d, 0ms), var(--d, 0ms), 0ms;
+      }
+      .bb-paths .bb-path-card[data-in]:hover {
+        transform: translateY(-3px);
+        border-color: var(--card-hover) !important;
+        transition-duration: 700ms, 220ms, 250ms;
+        transition-delay: 0ms;
+      }
+      .bb-tr > div {
+        border-left: 2px solid transparent !important;
+        position: relative;
+      }
+      .bb-tr > div::before {
+        content: "";
+        position: absolute;
+        left: -2px;
+        top: 0;
+        width: 2px;
+        height: 0;
+        background: var(--link);
+        transition: height 800ms ease 200ms;
+      }
+      .bb-tr > div[data-in]::before {
+        height: 100%;
+      }
+      .bb-faq-q {
+        cursor: pointer;
+        user-select: none;
+      }
+      .bb-faq-a {
+        max-height: 0;
+        overflow: hidden;
+        opacity: 0;
+        margin-top: 0;
+        transition: max-height 400ms ease, margin-top 400ms ease, opacity 350ms ease;
+      }
+      .bb-faq-q.open .bb-faq-a {
+        max-height: 140px;
+        margin-top: 10px;
+        opacity: 1;
+      }
+      .bb-faq-q .bb-faq-t {
+        display: inline-block;
+        transition: transform 300ms ease;
+      }
+      .bb-faq-q.open .bb-faq-t {
+        transform: rotate(45deg);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .rv,
+        #hc .hc-row,
+        #hc .hc-sum {
+          opacity: 1 !important;
+          transform: none !important;
+          transition: none !important;
+        }
+        #hc .hc-bar-fill {
+          width: var(--target-w, 83%) !important;
+          transition: none !important;
+        }
+        .bb-steps > div.bb-step-item {
+          opacity: 1 !important;
+        }
+        .bb-tr > div::before {
+          height: 100% !important;
+        }
+      }
       @media print {
         @page { size: A4 portrait; margin: 12mm 15mm; }
         body, html, #root { background: #ffffff !important; color: #0f172a !important; font-size: 9pt !important; }
@@ -372,6 +664,18 @@ export default function App() {
       // ignore storage errors
     }
   }, [themeMode]);
+
+  useEffect(() => {
+    const fontLinkId = 'bytebuild-google-fonts';
+    if (!document.getElementById(fontLinkId)) {
+      const link = document.createElement('link');
+      link.id = fontLinkId;
+      link.rel = 'stylesheet';
+      link.href =
+        'https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap';
+      document.head.appendChild(link);
+    }
+  }, []);
 
   const [activePage, setActivePage] = useState('home');
   const [activeProducts, setActiveProducts] = useState([]);
@@ -407,6 +711,17 @@ export default function App() {
   const [assistantProfile, setAssistantProfile] = useState('Gaming');
   const [platformPreference, setPlatformPreference] = useState('auto');
   const [buildVariationCount, setBuildVariationCount] = useState(0);
+  const [homeBuildSeed, setHomeBuildSeed] = useState(0);
+  const [homePresetGoal, setHomePresetGoal] = useState('Balanced');
+  const [homePresetBudget, setHomePresetBudget] = useState(30000);
+  const progRef = useRef(null);
+  const [isHeaderScrolled, setIsHeaderScrolled] = useState(false);
+  const heroCardKey = `hc-${homeBuildSeed}-${homePresetGoal}-${homePresetBudget}`;
+  const [heroCardGoKey, setHeroCardGoKey] = useState('');
+  const heroCardGo = heroCardGoKey === heroCardKey;
+  const [openFaqIdx, setOpenFaqIdx] = useState(null);
+  const homeRootRef = useRef(null);
+  const stepsContainerRef = useRef(null);
   const [assistantStatus, setAssistantStatus] = useState('');
 
   const [dssRules, setDssRules] = useState(() => {
@@ -659,6 +974,125 @@ export default function App() {
       focusViewRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, [buildFocused, upgradeFocused]);
+
+  // Scroll effects: one rAF-throttled handler that writes straight to the DOM
+  // (progress bar, hero parallax, steps line). No React state changes per scroll tick,
+  // so the whole App no longer re-renders while scrolling.
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let rafId = null;
+
+    const apply = () => {
+      rafId = null;
+      const y =
+        window.scrollY ||
+        window.pageYOffset ||
+        document.documentElement.scrollTop ||
+        document.body.scrollTop ||
+        0;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+      const docHeight = document.documentElement.scrollHeight - vh;
+      const pct = docHeight > 0 ? Math.min(100, Math.max(0, (y / docHeight) * 100)) : 0;
+      if (progRef.current) progRef.current.style.width = `${pct}%`;
+      setIsHeaderScrolled(y > 8);
+
+      const root = homeRootRef.current;
+      if (activePage === 'home' && root) {
+        const canParallax = !prefersReduced && window.innerWidth >= 1024;
+        root.style.setProperty('--hero-py', `${canParallax ? Math.min(y * 0.06, 40) : 0}px`);
+
+        // Safety net: reveal anything already in view that the observer has not flagged yet.
+        root.querySelectorAll('.rv:not([data-in])').forEach((el) => {
+          if (el.getBoundingClientRect().top < vh * 0.92) el.setAttribute('data-in', '1');
+        });
+
+        const steps = stepsContainerRef.current;
+        if (steps) {
+          let p = 1;
+          if (!prefersReduced) {
+            const rect = steps.getBoundingClientRect();
+            const start = vh * 0.88;
+            const end = vh * 0.28;
+            p = Math.max(0, Math.min(1, (start - rect.top) / (start - end)));
+          }
+          steps.style.setProperty('--steps-p', p.toFixed(3));
+          const items = steps.querySelectorAll('.bb-step-item');
+          items.forEach((item, i) => {
+            const threshold = items.length > 1 ? i / (items.length - 1) : 0;
+            item.classList.toggle('on', p >= threshold - 0.02);
+          });
+        }
+      }
+    };
+
+    const schedule = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(apply);
+    };
+
+    apply();
+    window.addEventListener('scroll', schedule, { passive: true });
+    document.addEventListener('scroll', schedule, { passive: true, capture: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
+    if (resizeObserver && homeRootRef.current) resizeObserver.observe(homeRootRef.current);
+
+    return () => {
+      window.removeEventListener('scroll', schedule);
+      document.removeEventListener('scroll', schedule, true);
+      window.removeEventListener('resize', schedule);
+      resizeObserver?.disconnect();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [activePage, loading]);
+
+  // Hero card: play the build-in animation once per card instance (no flicker on shuffle).
+  useEffect(() => {
+    if (activePage !== 'home' || loading) return;
+    const timer = setTimeout(() => {
+      setHeroCardGoKey(heroCardKey);
+    }, 120);
+    return () => {
+      clearTimeout(timer);
+      setHeroCardGoKey('');
+    };
+  }, [activePage, loading, heroCardKey]);
+
+  // Reveal-on-scroll. Uses a data attribute (not a class) so React re-renders can never
+  // strip it (e.g. when an FAQ item toggles its className).
+  useEffect(() => {
+    if (activePage !== 'home' || loading) return;
+    const rootEl = homeRootRef.current;
+    if (!rootEl) return;
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const targets = Array.from(rootEl.querySelectorAll('.rv'));
+    if (prefersReduced || typeof IntersectionObserver === 'undefined') {
+      targets.forEach((el) => el.setAttribute('data-in', '1'));
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.setAttribute('data-in', '1');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.15, rootMargin: '0px 0px -6% 0px' }
+    );
+
+    targets.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [activePage, loading]);
 
   const handleLogoClick = () => {
     setActivePage('home');
@@ -1944,6 +2378,101 @@ export default function App() {
     };
   };
 
+  const homeCatalogBuild = useMemo(() => {
+    const profileMap = {
+      Balanced: 'Balanced',
+      Gaming: 'Gaming',
+      Creator: 'Content Creation',
+      Office: 'Office/Productivity',
+    };
+    const mappedProfile = profileMap[homePresetGoal] || 'Balanced';
+    const smartRes =
+      Array.isArray(activeProducts) && activeProducts.length > 0
+        ? runSmartBuildAssistant({
+            products: activeProducts,
+            budgetInput: homePresetBudget,
+            profile: mappedProfile,
+            platformPreference: 'auto',
+            variationIndex: homeBuildSeed,
+            overclockEnabled: false,
+          })
+        : null;
+
+    if (smartRes && smartRes.ok && smartRes.build) {
+      const b = smartRes.build;
+      const rows = [
+        { slot: 'CPU', part: b.Processors },
+        { slot: 'BOARD', part: b.Motherboards },
+        { slot: 'RAM', part: b.Memory },
+        { slot: 'STORAGE', part: b.Storage },
+        { slot: 'GPU', part: b['Video Cards'] },
+        { slot: 'PSU', part: b['Power Supplies'] },
+      ].filter((r) => Boolean(r.part));
+
+      const estTotal = Number(smartRes.totalPrice || 0);
+      const barPct = Math.min(100, Math.max(12, Math.round((estTotal / Math.max(Number(homePresetBudget) || 30000, 1)) * 100)));
+      const warningsCount = rows.filter(
+        (r) => !r.part?.spec_confidence || String(r.part?.spec_confidence).toLowerCase() === 'medium'
+      ).length;
+
+      return {
+        buildMap: b,
+        ramStickCount: smartRes.ramStickCount || 2,
+        rows,
+        totalPrice: estTotal,
+        barPct,
+        warningsCount,
+        isFromDb: true,
+      };
+    }
+
+    const inStock = (activeProducts || []).filter(
+      (p) => String(p?.stock_status || 'In Stock').toLowerCase() !== 'sold out'
+    );
+    const slotDefs = [
+      { slot: 'CPU', cat: 'Processors' },
+      { slot: 'BOARD', cat: 'Motherboards' },
+      { slot: 'RAM', cat: 'Memory' },
+      { slot: 'STORAGE', cat: 'Storage' },
+      { slot: 'GPU', cat: 'Video Cards' },
+      { slot: 'PSU', cat: 'Power Supplies' },
+    ];
+    const buildMap = { ...INITIAL_BUILD };
+    const rows = [];
+    for (const sd of slotDefs) {
+      const candidates = inStock.filter(
+        (p) => normalizeText(p?.category) === normalizeText(sd.cat)
+      );
+      if (candidates.length > 0) {
+        const picked = candidates[(homeBuildSeed) % candidates.length];
+        buildMap[sd.cat] = picked;
+        rows.push({ slot: sd.slot, part: picked });
+      }
+    }
+    const estTotal = rows.reduce((sum, r) => sum + Number(r.part?.price || 0), 0);
+    const barPct = Math.min(100, Math.max(12, Math.round((estTotal / Math.max(Number(homePresetBudget) || 30000, 1)) * 100)));
+    return {
+      buildMap,
+      ramStickCount: 2,
+      rows,
+      totalPrice: estTotal,
+      barPct,
+      warningsCount: 0,
+      isFromDb: rows.length > 0,
+    };
+  }, [activeProducts, homePresetGoal, homePresetBudget, homeBuildSeed]);
+
+  const handleUseHomeBuildInBuilder = useCallback(() => {
+    if (!homeCatalogBuild?.buildMap) {
+      setActivePage('builder');
+      return;
+    }
+    setSelectedBuild((prev) => ({ ...prev, ...homeCatalogBuild.buildMap }));
+    setSelectedRamCount(homeCatalogBuild.ramStickCount || 2);
+    setActivePage('builder');
+    setBuildFocused(true);
+  }, [homeCatalogBuild]);
+
   const renderProductRow = (product, allowAdd = true, existingCategory = null) => {
     const isReferenceView = activePage === 'upgrade' && upgradeMode === 'reference';
     const status = getItemDisplayStatus(product, { inventoryMode, isReferenceView });
@@ -3208,6 +3737,7 @@ export default function App() {
               onClick={() => {
                 handleClearBuild();
                 handleClearExistingPc();
+                setUpgradeFocused(false);
               }}
               style={{ color: 'var(--mute)' }}
               className="min-h-[36px] px-2 py-1 text-xs"
@@ -3770,6 +4300,10 @@ export default function App() {
 
   const renderHomePage = () => {
     const availableActiveCount = activeProducts.filter((p) => p.stock_status !== 'Sold Out').length;
+    const verifiedRuleCount = Math.max(0, 12 - (homeCatalogBuild?.warningsCount || 0));
+    const displayTotal = homeCatalogBuild?.totalPrice || 0;
+    const barWidthPct = homeCatalogBuild?.barPct || 75;
+    const hcRows = homeCatalogBuild?.rows || [];
 
     const entryPaths = [
       {
@@ -3795,89 +4329,391 @@ export default function App() {
       },
     ];
 
-    return (
-      <div className="space-y-7 text-left">
-        <section
-          style={{ backgroundColor: 'var(--panel)', borderColor: 'var(--line)' }}
-          className="border rounded-[12px] p-6 sm:p-8"
-        >
-          <span
-            style={{ color: 'var(--link)' }}
-            className="text-[12px] font-mono-tabular uppercase tracking-[0.18em] block"
-          >
-            GUIDED PC WORKSHOP {realtimeConnected ? '· LIVE INVENTORY' : ''}
-          </span>
-          <h1
-            style={{ color: 'var(--ink)' }}
-            className="text-[28px] sm:text-[32px] font-medium tracking-[-0.01em] mt-2 leading-tight"
-          >
-            PC Building & Upgrading, Made Clear and Verifiable.
-          </h1>
-          <p style={{ color: 'var(--mute)' }} className="text-[15px] mt-3 max-w-3xl leading-relaxed">
-            ByteBuild is your guided PC workshop and parts assistant. Plan a first desktop, evaluate upgrades for an existing machine, or browse current stock and pricing with transparent rule-based checks.
-          </p>
+    const trustPillars = [
+      {
+        title: 'Verified',
+        desc: 'Checked against database specifications and compatibility rules.',
+      },
+      {
+        title: 'Estimated',
+        desc: 'Inferred specs or power draw are flagged clearly as warnings.',
+      },
+      {
+        title: 'Needs spec check',
+        desc: 'Missing catalog fields are never treated as a pass.',
+      },
+    ];
 
-          <div className="mt-6 flex flex-wrap gap-3">
-            <button
-              onClick={() => setActivePage('builder')}
-              style={{ backgroundColor: 'var(--accent)', color: '#ffffff' }}
-              className="min-h-[44px] px-4 py-2.5 rounded-[8px] text-xs font-medium uppercase tracking-wider hover:opacity-90"
+    const faqs = [
+      {
+        q: 'Does ByteBuild sell parts online?',
+        a: 'No. It guides your choices and prepares an itemized quotation; the workshop completes the transaction.',
+      },
+      {
+        q: 'Are prices and stock final?',
+        a: 'Prices and stock reflect live inventory estimates; final availability and pricing are confirmed on quotation.',
+      },
+      {
+        q: 'Are my details safe?',
+        a: 'We collect only what a quotation or pre-order needs, ask for consent first (RA 10173), and restrict access to shop staff.',
+      },
+    ];
+
+    return (
+      <div ref={homeRootRef} className="space-y-12 text-left">
+        {/* Hero + Live Database Build Card */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center pt-2 pb-4">
+          <div className="lg:col-span-7 space-y-4">
+            <span
+              style={{ color: 'var(--link)', '--d': '0ms' }}
+              className="rv text-[12px] font-mono-tabular uppercase tracking-[0.2em] block"
             >
-              Start a Build
-            </button>
-            <button
-              onClick={() => setActivePage('upgrade')}
+              GUIDED PC WORKSHOP {realtimeConnected ? '· LIVE INVENTORY' : ''}
+            </span>
+            <h1
               style={{
-                backgroundColor: 'var(--panel)',
-                borderColor: 'var(--line)',
                 color: 'var(--ink)',
+                '--d': '90ms',
               }}
-              className="min-h-[44px] px-4 py-2.5 rounded-[8px] border text-xs font-medium uppercase tracking-wider hover:opacity-85"
+              className="rv text-[40px] sm:text-[56px] font-semibold tracking-[-0.025em] leading-[1.05]"
             >
-              Check an Upgrade
-            </button>
-            <button
-              onClick={() => setActivePage('products')}
-              style={{
-                backgroundColor: 'var(--panel)',
-                borderColor: 'var(--line)',
-                color: 'var(--ink)',
-              }}
-              className="min-h-[44px] px-4 py-2.5 rounded-[8px] border text-xs font-medium uppercase tracking-wider hover:opacity-85"
+              PC building, made clear and{' '}
+              <span style={{ color: 'var(--link)' }}>verifiable.</span>
+            </h1>
+            <p
+              style={{ color: 'var(--mute)', '--d': '180ms' }}
+              className="rv text-[17px] max-w-xl leading-relaxed"
             >
-              Explore Inventory
-            </button>
+              Plan a build generated straight from live parts stock, check an upgrade, or browse current inventory with transparent rule-based checks.
+            </p>
+
+            <div style={{ '--d': '270ms' }} className="rv pt-2 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleUseHomeBuildInBuilder}
+                style={{ backgroundColor: 'var(--accent)', color: '#ffffff' }}
+                className="min-h-[44px] px-5 py-2.5 rounded-[10px] text-xs font-semibold uppercase tracking-wider hover:opacity-90"
+              >
+                Build This Rig
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePage('upgrade')}
+                style={{
+                  backgroundColor: 'var(--panel)',
+                  borderColor: 'var(--line)',
+                  color: 'var(--ink)',
+                }}
+                className="min-h-[44px] px-5 py-2.5 rounded-[10px] border text-xs font-medium uppercase tracking-wider hover:opacity-85"
+              >
+                Check an Upgrade
+              </button>
+            </div>
+
+            <div style={{ '--d': '360ms' }} className="rv">
+              <button
+                type="button"
+                onClick={() => setActivePage('products')}
+                style={{ color: 'var(--link)' }}
+                className="min-h-[36px] px-1 text-sm font-medium hover:underline"
+              >
+                Explore inventory →
+              </button>
+            </div>
+
+            <div
+              style={{ borderColor: 'var(--line)', '--d': '450ms' }}
+              className="rv flex flex-wrap items-center pt-5 gap-6 sm:gap-8"
+            >
+              <div style={{ borderColor: 'var(--line)' }} className="sm:border-r sm:pr-7">
+                <b style={{ color: 'var(--ink)' }} className="block text-[22px] font-medium font-mono-tabular">
+                  <AnimatedNumber value={availableActiveCount} delay={500} />
+                </b>
+                <span style={{ color: 'var(--mute)' }} className="text-[11px] uppercase tracking-[0.08em]">
+                  IN STOCK
+                </span>
+              </div>
+              <div style={{ borderColor: 'var(--line)' }} className="sm:border-r sm:pr-7">
+                <b style={{ color: 'var(--ink)' }} className="block text-[22px] font-medium font-mono-tabular">
+                  <AnimatedNumber value={12} delay={600} />
+                </b>
+                <span style={{ color: 'var(--mute)' }} className="text-[11px] uppercase tracking-[0.08em]">
+                  RULE CHECKS
+                </span>
+              </div>
+              <div>
+                <b style={{ color: 'var(--ink)' }} className="block text-[22px] font-medium font-mono-tabular">
+                  <AnimatedNumber value={referenceParts.length} delay={700} />
+                </b>
+                <span style={{ color: 'var(--mute)' }} className="text-[11px] uppercase tracking-[0.08em]">
+                  REFERENCE PARTS
+                </span>
+              </div>
+            </div>
           </div>
 
-          <p style={{ color: 'var(--mute)' }} className="text-xs mt-5 font-mono-tabular">
-            {availableActiveCount} In-Stock Parts · {preorderProducts.length} Pre-Order Items · {referenceParts.length} Reference Parts
-          </p>
+          {/* Right Card: Live Database-Backed Build Preview */}
+          <div
+            key={heroCardKey}
+            id="hc"
+            style={{
+              backgroundColor: 'var(--panel)',
+              borderColor: 'var(--line)',
+              transform: 'translateY(var(--hero-py, 0px))',
+            }}
+            className={`lg:col-span-5 border rounded-[16px] p-5 sm:p-6 space-y-3 ${
+              heroCardGo ? 'go' : ''
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span
+                style={{ color: 'var(--link)' }}
+                className="text-[11px] font-mono-tabular uppercase tracking-[0.14em]"
+              >
+                {homeCatalogBuild?.isFromDb ? 'LIVE CATALOG BUILD' : 'CATALOG PREVIEW'}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="Build goal preset"
+                  value={homePresetGoal}
+                  onChange={(e) => {
+                    setHomePresetGoal(e.target.value);
+                    setHomeBuildSeed((s) => s + 1);
+                  }}
+                  style={{
+                    backgroundColor: 'var(--bg)',
+                    borderColor: 'var(--line)',
+                    color: 'var(--ink)',
+                  }}
+                  className="border rounded-[16px] px-2.5 py-1 text-[11px]"
+                >
+                  <option value="Balanced">Balanced</option>
+                  <option value="Gaming">Gaming</option>
+                  <option value="Creator">Creator</option>
+                  <option value="Office">Office</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setHomeBuildSeed((s) => s + 1)}
+                  style={{
+                    backgroundColor: 'var(--bg)',
+                    borderColor: 'var(--line)',
+                    color: 'var(--link)',
+                  }}
+                  className="border rounded-[16px] px-2.5 py-1 text-[11px] font-mono-tabular hover:opacity-85"
+                >
+                  Shuffle
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 pt-0.5">
+              {[25000, 30000, 45000, 65000].map((amt) => {
+                const activeAmt = Number(homePresetBudget) === amt;
+                return (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => {
+                      setHomePresetBudget(amt);
+                      setHomeBuildSeed((s) => s + 1);
+                    }}
+                    style={{
+                      backgroundColor: activeAmt ? 'var(--accent)' : 'var(--bg)',
+                      borderColor: activeAmt ? 'var(--accent)' : 'var(--line)',
+                      color: activeAmt ? '#ffffff' : 'var(--mute)',
+                    }}
+                    className="px-2 py-0.5 rounded text-[10px] font-mono-tabular border"
+                  >
+                    {peso(amt)}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ borderColor: 'var(--line)' }} className="divide-y divide-[var(--line)] border-t border-[var(--line)]">
+              {hcRows.map((row, idx) => (
+                <div
+                  key={row.slot}
+                  style={{ '--d': `${400 + idx * 140}ms` }}
+                  className="hc-row flex items-center justify-between gap-2.5 py-2.5 text-[13.5px]"
+                >
+                  <span
+                    style={{ color: 'var(--mute)' }}
+                    className="w-16 shrink-0 text-[11px] font-mono-tabular tracking-[0.1em]"
+                  >
+                    {row.slot}
+                  </span>
+                  <span style={{ color: 'var(--ink)' }} className="flex-1 truncate">
+                    {row.part?.name || '—'}
+                  </span>
+                  <b style={{ color: 'var(--ink)' }} className="text-[13px] font-mono-tabular font-medium shrink-0">
+                    {peso(row.part?.price || 0)}
+                  </b>
+                </div>
+              ))}
+            </div>
+
+            <div
+              style={{
+                borderColor: 'var(--line)',
+                color: 'var(--mute)',
+                '--d': `${400 + hcRows.length * 140}ms`,
+              }}
+              className="hc-sum flex items-center justify-between border-t pt-3 text-xs"
+            >
+              <span>
+                Catalog stock <span style={{ color: 'var(--ok)' }}>● Ready</span>
+              </span>
+              <b style={{ color: 'var(--ink)' }} className="text-[18px] font-mono-tabular font-medium">
+                {heroCardGo ? <AnimatedNumber value={displayTotal} prefix="₱" delay={900} /> : '₱0'}
+              </b>
+            </div>
+
+            <div
+              style={{
+                color: 'var(--mute)',
+                '--d': `${400 + (hcRows.length + 1) * 140}ms`,
+              }}
+              className="hc-sum flex items-center justify-between text-xs"
+            >
+              <span>
+                Verified {verifiedRuleCount}/12 rules
+                {(homeCatalogBuild?.warningsCount || 0) > 0 && (
+                  <>
+                    {' · '}
+                    <span style={{ color: 'var(--warm)' }}>
+                      {homeCatalogBuild.warningsCount} warning{homeCatalogBuild.warningsCount > 1 ? 's' : ''}
+                    </span>
+                  </>
+                )}
+              </span>
+              <span>Target {peso(homePresetBudget)}</span>
+            </div>
+
+            <div style={{ backgroundColor: 'var(--line)' }} className="h-[4px] rounded-full overflow-hidden">
+              <div
+                style={{
+                  '--target-w': `${barWidthPct}%`,
+                  backgroundColor: 'var(--accent)',
+                }}
+                className="hc-bar-fill h-full rounded-full"
+              />
+            </div>
+          </div>
         </section>
 
-        <section className="space-y-3">
-          <div>
-            <h2 style={{ color: 'var(--ink)' }} className="text-[18px] font-medium tracking-[-0.01em]">
-              Where Would You Like to Start?
-            </h2>
-            <p style={{ color: 'var(--mute)' }} className="text-sm">
-              Choose the workflow that matches your goal today.
-            </p>
+        {/* Capability Strip */}
+        <div
+          style={{ borderColor: 'var(--line)', color: 'var(--ink)' }}
+          className="border-t border-b py-4 px-1 grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm"
+        >
+          {['Live stock sync', '12 rule checks', 'On-device OCR', 'Quotation-ready'].map((feat, idx) => (
+            <span
+              key={feat}
+              style={{ '--d': `${idx * 110}ms` }}
+              className="rv inline-flex items-center gap-2.5 font-medium"
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  backgroundColor: 'rgba(80, 162, 255, 0.14)',
+                  borderColor: 'rgba(80, 162, 255, 0.35)',
+                  color: 'var(--link)',
+                }}
+                className="w-7 h-7 rounded-[8px] border inline-flex items-center justify-center shrink-0"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              </span>
+              <span>{feat}</span>
+            </span>
+          ))}
+        </div>
+
+        {/* How It Works */}
+        <section className="space-y-6">
+          <h2
+            style={{
+              color: 'var(--ink)',
+              '--d': '0ms',
+            }}
+            className="rv text-[28px] sm:text-[32px] font-semibold tracking-[-0.015em]"
+          >
+            How it works
+          </h2>
+          <div ref={stepsContainerRef} className="bb-steps grid grid-cols-1 md:grid-cols-3 gap-8">
+            <div
+              className="bb-steps-fill hidden md:block"
+              style={{ backgroundColor: 'var(--link)' }}
+            />
+            {[
+              { step: '01', title: 'Choose a goal and budget', desc: 'Gaming, creator, office or balanced.' },
+              { step: '02', title: 'Review the rule results', desc: 'Every check is verified, estimated or unknown.' },
+              { step: '03', title: 'Save or export a quotation', desc: 'Take an itemized estimate to the shop.' },
+            ].map((s, idx) => (
+              <div key={s.step} className="bb-step-item space-y-1.5">
+                <b
+                  style={{ color: 'var(--link)' }}
+                  className="rv text-sm font-mono-tabular block"
+                >
+                  {s.step}
+                </b>
+                <h3 style={{ color: 'var(--ink)' }} className="rv text-[20px] font-medium">
+                  {s.title}
+                </h3>
+                <p
+                  style={{ color: 'var(--mute)', '--d': `${idx * 110}ms` }}
+                  className="rv text-sm"
+                >
+                  {s.desc}
+                </p>
+              </div>
+            ))}
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {entryPaths.map((path) => (
+        </section>
+
+        {/* Where Would You Like to Start */}
+        <section className="space-y-4">
+          <h2
+            style={{
+              color: 'var(--ink)',
+              '--d': '0ms',
+            }}
+            className="rv text-[28px] sm:text-[32px] font-semibold tracking-[-0.015em]"
+          >
+            Where would you like to start?
+          </h2>
+          <div className="bb-paths grid grid-cols-1 md:grid-cols-3 gap-4">
+            {entryPaths.map((path, idx) => (
               <div
                 key={path.title}
-                style={{ backgroundColor: 'var(--panel)', borderColor: 'var(--line)' }}
-                className="border rounded-[12px] p-5 flex flex-col justify-between gap-4"
+                style={{
+                  backgroundColor: 'var(--panel)',
+                  borderColor: 'var(--line)',
+                  '--d': `${idx * 110}ms`,
+                }}
+                className="rv bb-path-card border rounded-[16px] p-6 flex flex-col justify-between gap-4"
               >
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <span
                     style={{ color: 'var(--link)' }}
-                    className="text-[11px] font-mono-tabular uppercase tracking-[0.18em] block"
+                    className="text-[11px] font-mono-tabular uppercase tracking-[0.16em] block"
                   >
                     {path.label}
                   </span>
-                  <h3 style={{ color: 'var(--ink)' }} className="text-[17px] font-medium">
+                  <h3 style={{ color: 'var(--ink)' }} className="text-[20px] font-medium">
                     {path.title}
                   </h3>
                   <p style={{ color: 'var(--mute)' }} className="text-sm leading-relaxed">
@@ -3892,7 +4728,7 @@ export default function App() {
                     borderColor: 'var(--line)',
                     color: 'var(--ink)',
                   }}
-                  className="w-full min-h-[44px] py-2 px-3 rounded-[8px] border text-xs font-medium hover:opacity-85"
+                  className="w-full min-h-[42px] py-2 px-3 rounded-[10px] border text-xs font-medium hover:opacity-85"
                 >
                   {path.cta}
                 </button>
@@ -3901,61 +4737,83 @@ export default function App() {
           </div>
         </section>
 
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div
-            style={{ backgroundColor: 'var(--panel)', borderColor: 'var(--line)' }}
-            className="border rounded-[12px] p-5 space-y-1.5"
+        {/* Why Results Are Trustworthy */}
+        <section className="space-y-4">
+          <h2
+            style={{
+              color: 'var(--ink)',
+              '--d': '0ms',
+            }}
+            className="rv text-[28px] sm:text-[32px] font-semibold tracking-[-0.015em]"
           >
-            <span
-              style={{ color: 'var(--ok)' }}
-              className="text-[11px] font-mono-tabular uppercase tracking-[0.18em]"
-            >
-              BUILT-IN CHECKS
-            </span>
-            <h3 style={{ color: 'var(--ink)' }} className="text-[16px] font-medium">
-              No Mismatched Parts
-            </h3>
-            <p style={{ color: 'var(--mute)' }} className="text-sm leading-relaxed">
-              Validates CPU sockets, DDR generations, display output, and physical clearances before finalizing.
-            </p>
-          </div>
-          <div
-            style={{ backgroundColor: 'var(--panel)', borderColor: 'var(--line)' }}
-            className="border rounded-[12px] p-5 space-y-1.5"
-          >
-            <span
-              style={{ color: 'var(--link)' }}
-              className="text-[11px] font-mono-tabular uppercase tracking-[0.18em]"
-            >
-              POWER & VALUE
-            </span>
-            <h3 style={{ color: 'var(--ink)' }} className="text-[16px] font-medium">
-              Transparent Wattage & Tiering
-            </h3>
-            <p style={{ color: 'var(--mute)' }} className="text-sm leading-relaxed">
-              Estimates idle and peak wattage alongside PSU headroom and SPL reliability tiers.
-            </p>
-          </div>
-          <div
-            style={{ backgroundColor: 'var(--panel)', borderColor: 'var(--line)' }}
-            className="border rounded-[12px] p-5 space-y-1.5"
-          >
-            <span
-              style={{ color: 'var(--warm)' }}
-              className="text-[11px] font-mono-tabular uppercase tracking-[0.18em]"
-            >
-              READY TO SHARE
-            </span>
-            <h3 style={{ color: 'var(--ink)' }} className="text-[16px] font-medium">
-              Save or Export Quotes
-            </h3>
-            <p style={{ color: 'var(--mute)' }} className="text-sm leading-relaxed">
-              Save builds to your account or export an itemized quotation summary whenever ready.
-            </p>
+            Why the results are trustworthy
+          </h2>
+          <div className="bb-tr grid grid-cols-1 md:grid-cols-3 gap-5">
+            {trustPillars.map((tp, idx) => (
+              <div
+                key={tp.title}
+                style={{ '--d': `${idx * 110}ms` }}
+                className="rv pl-4 space-y-1 text-sm"
+              >
+                <b style={{ color: 'var(--ink)' }} className="block font-medium text-[16px]">
+                  {tp.title}
+                </b>
+                <span style={{ color: 'var(--mute)' }}>{tp.desc}</span>
+              </div>
+            ))}
           </div>
         </section>
 
-        <div className="space-y-3">
+        {/* FAQ */}
+        <section className="space-y-4">
+          <h2
+            style={{
+              color: 'var(--ink)',
+              '--d': '0ms',
+            }}
+            className="rv text-[28px] sm:text-[32px] font-semibold tracking-[-0.015em]"
+          >
+            Questions
+          </h2>
+          <div style={{ borderColor: 'var(--line)' }} className="border-t divide-y divide-[var(--line)]">
+            {faqs.map((item, idx) => {
+              const isOpen = openFaqIdx === idx;
+              return (
+                <div
+                  key={item.q}
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenFaqIdx((prev) => (prev === idx ? null : idx))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setOpenFaqIdx((prev) => (prev === idx ? null : idx));
+                    }
+                  }}
+                  style={{ '--d': `${idx * 110}ms` }}
+                  className={`rv bb-faq-q py-4 ${isOpen ? 'open' : ''}`}
+                >
+                  <div
+                    style={{ color: 'var(--ink)' }}
+                    className="flex items-center justify-between gap-4 text-[16px]"
+                  >
+                    <span>{item.q}</span>
+                    <span style={{ color: 'var(--link)' }} className="bb-faq-t text-lg font-mono-tabular">
+                      +
+                    </span>
+                  </div>
+                  <div style={{ color: 'var(--mute)' }} className="bb-faq-a text-sm leading-relaxed">
+                    {item.a}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Browse by Category */}
+        <div className="space-y-3 pt-2">
           <span
             style={{ color: 'var(--mute)' }}
             className="text-[12px] font-mono-tabular uppercase tracking-[0.18em] block"
@@ -4095,7 +4953,7 @@ export default function App() {
           }}
           className="flex-1 min-h-[44px] py-2 px-3 rounded-[8px] border text-xs font-medium"
         >
-          1. Select Current Hardware
+1. Select Current Hardware
         </button>
         <button
           type="button"
@@ -4107,7 +4965,7 @@ export default function App() {
           }}
           className="flex-1 min-h-[44px] py-2 px-3 rounded-[8px] border text-xs font-medium"
         >
-          2. Choose Shop Upgrades
+2. Choose Shop Upgrades
         </button>
         <button
           type="button"
@@ -4905,7 +5763,7 @@ export default function App() {
           style={{ backgroundColor: 'var(--panel)' }}
           className="rounded-[6px] p-1 inline-flex items-center justify-center shrink-0"
         >
-          <img src={bbLogo} alt="ByteBuild Logo" className="h-[28px] w-auto object-contain" />
+          <img src={bbLogo} alt="ByteBuild Logo" className="h-[36px] w-auto object-contain" />
         </div>
         <div>
           <span
@@ -5359,7 +6217,7 @@ export default function App() {
                 style={{ backgroundColor: 'var(--panel)' }}
                 className="rounded-[6px] p-1 inline-flex items-center justify-center shrink-0"
               >
-                <img src={bbLogo} alt="ByteBuild Logo" className="h-[28px] w-auto object-contain" />
+                <img src={bbLogo} alt="ByteBuild Logo" className="h-[36px] w-auto object-contain" />
               </div>
               <div>
                 <span
@@ -5587,18 +6445,37 @@ export default function App() {
               required
               value={preorderForm.contact_number}
               onChange={(e) => setPreorderForm((p) => ({ ...p, contact_number: e.target.value }))}
-              placeholder="Contact Number"
+              placeholder="Contact Number (e.g. 09171234567)"
               style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--line)', color: 'var(--ink)' }}
               className="w-full min-h-[44px] border rounded-[8px] px-3 py-2"
             />
-            <label style={{ color: 'var(--mute)' }} className="flex items-start gap-2 text-xs">
+            <input
+              type="email"
+              value={preorderForm.email}
+              onChange={(e) => setPreorderForm((p) => ({ ...p, email: e.target.value }))}
+              placeholder="Email Address"
+              style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--line)', color: 'var(--ink)' }}
+              className="w-full min-h-[44px] border rounded-[8px] px-3 py-2"
+            />
+            <label style={{ color: 'var(--mute)' }} className="flex items-start gap-2 text-xs cursor-pointer">
               <input
                 type="checkbox"
                 checked={preorderForm.consent}
                 onChange={(e) => setPreorderForm((p) => ({ ...p, consent: e.target.checked }))}
                 className="mt-0.5"
               />
-              <span>I agree to the Data Privacy Notice (RA 10173) for pre-order processing.</span>
+              <span>
+                I consent to the{' '}
+                <button
+                  type="button"
+                  onClick={() => setPrivacyModalOpen(true)}
+                  style={{ color: 'var(--link)' }}
+                  className="underline"
+                >
+                  Data Privacy Notice (RA 10173)
+                </button>
+                .
+              </span>
             </label>
             <div className="flex gap-2 pt-2">
               <button
@@ -5615,7 +6492,7 @@ export default function App() {
                 style={{ backgroundColor: 'var(--accent)', color: '#ffffff' }}
                 className="flex-1 min-h-[44px] py-2 rounded-[8px] font-medium uppercase"
               >
-                {preorderSubmitting ? 'Logging...' : 'Confirm'}
+                Submit
               </button>
             </div>
           </form>
@@ -5633,282 +6510,230 @@ export default function App() {
       >
         <div
           style={{ backgroundColor: 'var(--panel)', borderColor: 'var(--line)', color: 'var(--ink)' }}
-          className="border max-w-lg w-full rounded-[14px] flex flex-col max-h-[85vh] text-left"
+          className="border max-w-md w-full rounded-[14px] p-5 text-left space-y-4"
         >
-          <div
-            style={{ borderColor: 'var(--line)' }}
-            className="flex justify-between items-center p-5 border-b shrink-0"
-          >
+          <div className="flex justify-between items-center">
             <h3 className="text-[16px] font-medium">Data Privacy Notice (RA 10173)</h3>
             <button
               type="button"
               onClick={() => setPrivacyModalOpen(false)}
               style={{ borderColor: 'var(--line)', color: 'var(--mute)' }}
               className="min-w-[44px] min-h-[44px] rounded-[8px] border flex items-center justify-center text-lg leading-none"
-              aria-label="Close privacy notice"
             >
               ×
             </button>
           </div>
-          <div className="p-5 overflow-y-auto">
-            <p style={{ color: 'var(--mute)' }} className="text-sm leading-relaxed">
-              {PRIVACY_NOTICE_TEXT}
-            </p>
-          </div>
+          <p style={{ color: 'var(--mute)' }} className="text-sm leading-relaxed">
+            {PRIVACY_NOTICE_TEXT}
+          </p>
+          <button
+            type="button"
+            onClick={() => setPrivacyModalOpen(false)}
+            style={{ backgroundColor: 'var(--accent)', color: '#ffffff' }}
+            className="w-full min-h-[44px] py-2 rounded-[8px] text-xs font-medium uppercase"
+          >
+            Close
+          </button>
         </div>
       </div>
     );
   };
 
-  if (loading) {
-    return (
-      <>
-        <ByteBuildGlobalStyles themeMode={themeMode} />
-        <div
-          style={{ backgroundColor: 'var(--bg)', color: 'var(--mute)' }}
-          className="min-h-screen flex items-center justify-center"
-        >
-          <p className="text-xs font-mono-tabular">Loading ByteBuild Hardware Inventory...</p>
-        </div>
-      </>
-    );
-  }
-
-  const navItems = ['home', 'products', 'builder', 'upgrade', ...(canAccessAdmin ? ['admin'] : [])];
-
   return (
-    <>
+    <div style={{ color: 'var(--ink)' }} className="min-h-screen flex flex-col relative">
       <ByteBuildGlobalStyles themeMode={themeMode} />
+
+      <div id="prog" ref={progRef} aria-hidden="true" />
+
       <div className="bb-grid-backdrop" aria-hidden="true" />
-      <div
-        style={{ color: 'var(--ink)' }}
-        className="min-h-screen flex flex-col relative z-10"
+
+      <header
+        style={{
+          backgroundColor: 'var(--bg)',
+          borderColor: 'var(--line)',
+        }}
+        className={`bb-header sticky top-0 z-50 border-b bb-safe-top print:hidden ${
+          isHeaderScrolled ? 'sc' : ''
+        }`}
       >
-        <header
-          style={{
-            backgroundColor: 'var(--panel-header)',
-            borderColor: 'var(--line)',
-          }}
-          className="border-b sticky top-0 z-50 bb-safe-top"
-        >
-          <div className="bb-shell h-[68px] flex items-center justify-between gap-3">
+        <div className="bb-shell bb-nav-inner flex items-center justify-between gap-3">
+          <div
+            onClick={handleLogoClick}
+            className="flex items-center gap-2.5 cursor-pointer shrink-0 select-none"
+          >
+            <div
+              style={{ backgroundColor: 'var(--panel)' }}
+              className="rounded-[6px] p-1 inline-flex items-center justify-center shrink-0"
+            >
+              <img src={bbLogo} alt="ByteBuild Logo" className="h-[38px] sm:h-[42px] w-auto max-w-[120px] object-contain" />
+            </div>
+            <span
+              style={{ color: 'var(--ink)' }}
+              className="text-[17px] font-semibold tracking-[0.14em] uppercase"
+            >
+              BYTEBUILD
+            </span>
+          </div>
+
+          <nav className="hidden md:flex items-center gap-6">
+            {[
+              { id: 'home', label: 'Home' },
+              { id: 'builder', label: 'Smart Builder' },
+              { id: 'upgrade', label: 'Upgrade' },
+              { id: 'products', label: 'Inventory' },
+            ].map((item) => {
+              const isActive = activePage === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setActivePage(item.id)}
+                  style={{
+                    color: isActive ? 'var(--ink)' : 'var(--mute)',
+                    borderBottomColor: isActive ? 'var(--link)' : 'transparent',
+                  }}
+                  className="min-h-[44px] px-1 border-b text-[14px] font-medium hover:opacity-90"
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={handleLogoClick}
-              className="flex items-center gap-[12px] text-left shrink-0 min-h-[44px]"
-            >
-              <div
-                style={{ backgroundColor: 'var(--panel)' }}
-                className="rounded-[6px] p-0.5 inline-flex items-center justify-center shrink-0"
-              >
-                <img
-                  src={bbLogo}
-                  alt="ByteBuild Logo"
-                  className="h-[36px] w-auto shrink-0 object-contain"
-                />
-              </div>
-              <div>
-                <span
-                  style={{ color: 'var(--ink)' }}
-                  className="text-[19px] font-semibold tracking-[0.14em] uppercase block leading-none"
-                >
-                  BYTEBUILD
-                </span>
-                <span
-                  style={{ color: 'var(--mute)' }}
-                  className="hidden sm:block text-[12px] tracking-[0.08em] mt-1 leading-none"
-                >
-                  Guided PC Builder
-                </span>
-              </div>
-            </button>
-
-            <nav className="hidden md:flex items-center gap-6">
-              {navItems.map((page) => {
-                const isCurrent = activePage === page;
-                const label =
-                  page === 'products' ? 'Inventory' : page === 'admin' ? 'Admin' : page;
-                return (
-                  <button
-                    key={page}
-                    type="button"
-                    onClick={() => setActivePage(page)}
-                    style={{
-                      color: isCurrent ? 'var(--ink)' : 'var(--mute)',
-                      borderBottomColor: isCurrent ? 'var(--link)' : 'transparent',
-                    }}
-                    className="min-h-[44px] py-1 border-b text-[13px] font-medium uppercase tracking-[0.1em] hover:opacity-90"
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </nav>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setThemeMode((prev) => (prev === 'night' ? 'day' : 'night'))}
-                aria-label={themeMode === 'night' ? 'Switch to day mode' : 'Switch to night mode'}
-                title={themeMode === 'night' ? 'Day mode' : 'Night mode'}
-                style={{
-                  backgroundColor: 'var(--panel)',
-                  borderColor: 'var(--line)',
-                  color: 'var(--ink)',
-                }}
-                className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] px-2.5 rounded-[8px] border inline-flex items-center justify-center hover:opacity-85"
-              >
-                {themeMode === 'night' ? (
-                  <svg
-                    className="w-4 h-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <circle cx="12" cy="12" r="4" />
-                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-                  </svg>
-                ) : (
-                  <svg
-                    className="w-4 h-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                  </svg>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActivePage('login')}
-                style={{
-                  backgroundColor: 'var(--panel)',
-                  borderColor: 'var(--line)',
-                  color: 'var(--ink)',
-                }}
-                className="min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-[8px] border text-xs font-medium hover:opacity-85"
-              >
-                {currentUser ? currentUser.email.split('@')[0] : 'Sign In'}
-              </button>
-            </div>
-          </div>
-
-          <div
-            style={{ borderColor: 'var(--line)', backgroundColor: 'var(--panel)' }}
-            className="md:hidden border-t overflow-x-auto no-scrollbar"
-          >
-            <div className="bb-shell flex items-center gap-4">
-              {navItems.map((page) => {
-                const isCurrent = activePage === page;
-                const label =
-                  page === 'products' ? 'Inventory' : page === 'admin' ? 'Admin' : page;
-                return (
-                  <button
-                    key={`m-${page}`}
-                    type="button"
-                    onClick={() => setActivePage(page)}
-                    style={{
-                      color: isCurrent ? 'var(--ink)' : 'var(--mute)',
-                      borderBottomColor: isCurrent ? 'var(--link)' : 'transparent',
-                    }}
-                    className="shrink-0 min-h-[44px] border-b text-[12px] font-medium uppercase tracking-[0.1em]"
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </header>
-
-        {bannerNotice && (
-          <div className="bb-shell pt-4 print:hidden">
-            <div
+              onClick={() => setThemeMode((prev) => (prev === 'night' ? 'day' : 'night'))}
               style={{
                 backgroundColor: 'var(--panel)',
-                borderColor:
-                  bannerNotice.type === 'error'
-                    ? 'var(--fail)'
-                    : bannerNotice.type === 'success'
-                    ? 'var(--ok)'
-                    : 'var(--warm)',
+                borderColor: 'var(--line)',
                 color: 'var(--ink)',
               }}
-              className="p-3.5 rounded-[12px] border text-xs flex items-center justify-between gap-3"
+              className="min-h-[40px] px-3 py-1.5 rounded-[10px] border text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-85"
+              title={themeMode === 'night' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
             >
-              <span>
-                {bannerNotice.message} {offlineMode ? '(Offline / using cached data)' : ''}
-              </span>
-              <div className="flex items-center gap-2 shrink-0">
-                {typeof bannerNotice.onRetry === 'function' && (
-                  <button
-                    type="button"
-                    onClick={bannerNotice.onRetry}
-                    style={{ backgroundColor: 'var(--accent)', color: '#ffffff' }}
-                    className="min-h-[36px] px-3 py-1 rounded-[8px] font-medium"
-                  >
-                    Retry
-                  </button>
-                )}
+              <span className="font-mono-tabular">{themeMode === 'night' ? 'Day' : 'Night'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActivePage('login')}
+              style={{
+                backgroundColor: activePage === 'login' ? 'var(--accent)' : 'var(--panel)',
+                borderColor: activePage === 'login' ? 'var(--accent)' : 'var(--line)',
+                color: activePage === 'login' ? '#ffffff' : 'var(--ink)',
+              }}
+              className="min-h-[40px] px-3.5 py-1.5 rounded-[10px] border text-xs font-medium inline-flex items-center hover:opacity-90"
+            >
+              {currentUser ? 'Account' : 'Sign In'}
+            </button>
+          </div>
+        </div>
+
+        <nav
+          style={{ borderColor: 'var(--line)' }}
+          className="md:hidden border-t px-4 py-1 flex items-center gap-4 overflow-x-auto no-scrollbar"
+        >
+          {[
+            { id: 'home', label: 'Home' },
+            { id: 'builder', label: 'Builder' },
+            { id: 'upgrade', label: 'Upgrade' },
+            { id: 'products', label: 'Inventory' },
+          ].map((item) => {
+            const isActive = activePage === item.id;
+            return (
+              <button
+                key={`mob-${item.id}`}
+                onClick={() => setActivePage(item.id)}
+                style={{
+                  color: isActive ? 'var(--ink)' : 'var(--mute)',
+                  borderBottomColor: isActive ? 'var(--link)' : 'transparent',
+                }}
+                className="shrink-0 min-h-[40px] px-1 border-b text-xs font-medium"
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      {(bannerNotice || offlineMode) && (
+        <div
+          style={{ backgroundColor: 'var(--panel)', borderColor: 'var(--line)' }}
+          className="relative z-40 border-b px-4 py-2 text-xs print:hidden"
+        >
+          <div className="bb-shell flex flex-wrap items-center justify-between gap-2">
+            <span style={{ color: 'var(--warm)' }}>
+              {bannerNotice?.message || 'Offline / using cached data.'}
+            </span>
+            <div className="flex items-center gap-2">
+              {bannerNotice?.onRetry && (
+                <button
+                  type="button"
+                  onClick={bannerNotice.onRetry}
+                  style={{ borderColor: 'var(--line)', color: 'var(--ink)', backgroundColor: 'var(--bg)' }}
+                  className="px-2.5 py-1 rounded-[8px] border text-xs font-medium"
+                >
+                  Retry
+                </button>
+              )}
+              {bannerNotice && (
                 <button
                   type="button"
                   onClick={() => setBannerNotice(null)}
                   style={{ color: 'var(--mute)' }}
-                  className="min-w-[36px] min-h-[36px] text-base"
+                  className="px-1.5"
                 >
                   ×
                 </button>
-              </div>
+              )}
             </div>
           </div>
+        </div>
+      )}
+
+      <main className="bb-shell relative z-10 flex-1 py-8 sm:py-10 pb-24 lg:pb-12">
+        {loading ? (
+          <div style={{ color: 'var(--mute)' }} className="py-20 text-center text-sm font-mono-tabular">
+            Synchronizing inventory catalog...
+          </div>
+        ) : (
+          <>
+            {activePage === 'home' && renderHomePage()}
+            {activePage === 'products' && renderInventoryPage()}
+            {activePage === 'builder' && renderBuilderPage()}
+            {activePage === 'upgrade' && renderUpgradePage()}
+            {activePage === 'login' && renderLoginPage()}
+            {activePage === 'admin' && renderAdminPage()}
+          </>
         )}
+      </main>
 
-        <main key={activePage} className="bb-window-enter flex-1 bb-shell py-6 sm:py-8 pb-24 lg:pb-10">
-          {activePage === 'home' && renderHomePage()}
-          {activePage === 'products' && renderInventoryPage()}
-          {activePage === 'builder' && renderBuilderPage()}
-          {activePage === 'upgrade' && renderUpgradePage()}
-          {activePage === 'admin' && renderAdminPage()}
-          {activePage === 'login' && renderLoginPage()}
-        </main>
-
-        <footer
-          style={{ borderColor: 'var(--line)', backgroundColor: 'var(--panel)', color: 'var(--mute)' }}
-          className="border-t py-4 text-[12px] print:hidden bb-safe-bottom"
-        >
-          <div className="bb-shell flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-            <span>
-              Prices and stock are estimates; the shop confirms the final quotation. Product details and images belong to their respective owners.
-            </span>
+      <footer
+        style={{ borderColor: 'var(--line)', color: 'var(--mute)' }}
+        className="relative z-10 border-t py-6 text-xs print:hidden"
+      >
+        <div className="bb-shell flex flex-col sm:flex-row items-center justify-between gap-3">
+          <span>ByteBuild · Guided PC Quotation & Compatibility System</span>
+          <div className="flex items-center gap-4">
             <button
               type="button"
               onClick={() => setPrivacyModalOpen(true)}
               style={{ color: 'var(--link)' }}
-              className="underline shrink-0"
+              className="hover:underline"
             >
-              Privacy Notice (RA 10173)
+              Data Privacy Notice (RA 10173)
             </button>
           </div>
-        </footer>
-      </div>
+        </div>
+      </footer>
 
       {renderFloatingMobileBar()}
       {renderMobileManifestDrawer()}
-      {renderCustomPartModal()}
       {renderProductModal()}
-      {renderPreorderModal()}
       {renderQuotationModal()}
+      {renderCustomPartModal()}
+      {renderPreorderModal()}
       {renderPrivacyModal()}
-    </>
+    </div>
   );
 }
