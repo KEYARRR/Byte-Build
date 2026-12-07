@@ -2106,51 +2106,15 @@ export default function App() {
       });
 
       const blob = new Blob([invoiceHtml], { type: 'text/html;charset=utf-8' });
-      const fileObj =
-        typeof File !== 'undefined' ? new File([blob], fileName, { type: 'text/html' }) : null;
-
-      if (
-        fileObj &&
-        typeof navigator !== 'undefined' &&
-        typeof navigator.share === 'function' &&
-        (!navigator.canShare || navigator.canShare({ files: [fileObj] }))
-      ) {
-        try {
-          await navigator.share({
-            title: `ByteBuild Quotation ${refCode}`,
-            text: `ByteBuild Quotation (${refCode})`,
-            files: [fileObj],
-          });
-          return;
-        } catch (shareErr) {
-          if (shareErr?.name === 'AbortError') return;
-        }
-      }
-
       const url = URL.createObjectURL(blob);
-      const isAndroid =
-        typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent || '');
-
-      if (isAndroid) {
-        const opened = window.open(url, '_blank', 'noopener,noreferrer');
-        if (!opened) {
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = fileName;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-        }
-        setTimeout(() => URL.revokeObjectURL(url), 15000);
-      } else {
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = fileName;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => URL.revokeObjectURL(url), 5000);
-      }
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      link.rel = 'noopener';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
     } finally {
       setExportingQuote(false);
     }
