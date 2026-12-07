@@ -1274,7 +1274,10 @@ export default function App() {
         if (data?.user) {
           setShowPassword(false);
           setCurrentUser(data.user);
-          setActivePage('home');
+          const isAdminUser = Boolean(
+            data.user.email && ADMIN_EMAILS.includes(data.user.email.toLowerCase())
+          );
+          setActivePage(isAdminUser ? 'admin' : 'home');
         }
       } else {
         const { data, error } = await supabase.auth.signUp({
@@ -5797,13 +5800,25 @@ export default function App() {
                 {currentUser.email}
               </h3>
             </div>
-            <button
-              onClick={handleSignOut}
-              style={getStatusBadgeStyle('fail')}
-              className="min-h-[44px] px-3.5 py-1.5 border rounded-[8px] text-xs font-medium"
-            >
-              Sign Out
-            </button>
+            <div className="flex items-center gap-2">
+              {isAdminAccount && (
+                <button
+                  type="button"
+                  onClick={() => setActivePage('admin')}
+                  style={{ backgroundColor: 'var(--accent)', color: '#ffffff' }}
+                  className="min-h-[44px] px-3.5 py-1.5 rounded-[8px] text-xs font-medium"
+                >
+                  Open Admin Console
+                </button>
+              )}
+              <button
+                onClick={handleSignOut}
+                style={getStatusBadgeStyle('fail')}
+                className="min-h-[44px] px-3.5 py-1.5 border rounded-[8px] text-xs font-medium"
+              >
+                Sign Out
+              </button>
+            </div>
           </div>
           <div
             style={{ backgroundColor: 'var(--panel)', borderColor: 'var(--line)' }}
@@ -6581,6 +6596,7 @@ export default function App() {
               { id: 'builder', label: 'Smart Builder' },
               { id: 'upgrade', label: 'Upgrade' },
               { id: 'products', label: 'Inventory' },
+              ...(isAdminAccount ? [{ id: 'admin', label: 'Admin' }] : []),
             ].map((item) => {
               const isActive = activePage === item.id;
               return (
@@ -6637,6 +6653,7 @@ export default function App() {
             { id: 'builder', label: 'Builder' },
             { id: 'upgrade', label: 'Upgrade' },
             { id: 'products', label: 'Inventory' },
+            ...(isAdminAccount ? [{ id: 'admin', label: 'Admin' }] : []),
           ].map((item) => {
             const isActive = activePage === item.id;
             return (
